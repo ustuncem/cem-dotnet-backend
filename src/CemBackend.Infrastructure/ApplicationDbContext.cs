@@ -1,11 +1,11 @@
 using CemBackend.Application.Abstractions.Data;
+using CemBackend.Infrastructure.Outbox;
 using CemBackend.SharedKernel;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace CemBackend.Infrastructure;
 
-public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, IPublisher publisher)
+public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, IDateTimeProvider clock)
     : DbContext(options), IUnitOfWork
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -14,18 +14,31 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
     }
 
-    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        // In-process handlers can stage changes in this unit of work before the same commit.
-        while (true)
-        {
-            var pending = ChangeTracker.Entries<Entity>()
-                .SelectMany(entry => entry.Entity.DequeueDomainEvents()).ToArray();
-            if (pending.Length == 0)
-                return await base.SaveChangesAsync(cancellationToken);
+        StageEvents();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
 
-            foreach (var domainEvent in pending)
-                await publisher.Publish(domainEvent, cancellationToken);
-        }
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        StageEvents();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void StageEvents()
+    {
+        var sources = ChangeTracker.Entries<Entity>().Select(entry => entry.Entity)
+            .Where(entity => entity.GetDomainEvents().Count > 0).ToArray();
+        if (sources.Length == 0)
+            return;
+
+        var now = clock.UtcNow;
+        var messages = sources.SelectMany(entity => entity.GetDomainEvents())
+            .Select(domainEvent => OutboxMessage.Create(domainEvent, now)).ToArray();
+        AddRange(messages);
+        // After a failed save EF retains the added messages for a retry in this context.
+        foreach (var source in sources)
+            source.ClearDomainEvents();
     }
 }

@@ -25,11 +25,4 @@ public abstract class Entity
     public IReadOnlyList<IDomainEvent> GetDomainEvents() => events.AsReadOnly();
 
     public void ClearDomainEvents() => events.Clear();
-
-    public IDomainEvent[] DequeueDomainEvents()
-    {
-        var pending = events.ToArray();
-        events.Clear();
-        return pending;
-    }
 }

@@ -6,8 +6,7 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddApplication();
 builder.Services.AddPresentation();
-builder.Services.AddInfrastructure(builder.Configuration.GetConnectionString("Database")
-    ?? throw new InvalidOperationException("Set ConnectionStrings__Database to a PostgreSQL connection string."));
+builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 if (args is ["--create-schema"])

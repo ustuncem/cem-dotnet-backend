@@ -2,11 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using CemBackend.Infrastructure;
+using CemBackend.Tests.Integration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CemBackend.Tests.Notes;
@@ -29,11 +27,9 @@ public sealed class ApiTests
     [PostgresFact]
     public async Task CommittedNoteCanBeReadThroughItsLocation()
     {
-        var connection = Environment.GetEnvironmentVariable("TEST_DATABASE")!;
-        await using var app = Host(connection);
-        await using var scope = app.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        await db.Database.EnsureCreatedAsync();
+        await using var database = new TestDatabase();
+        await using var app = Host(database.ConnectionString);
+        await database.InitializeAsync(app.Services);
 
         using var client = app.CreateClient();
         using var missing = await client.GetAsync($"/notes/{Guid.NewGuid()}");
@@ -73,14 +69,5 @@ public sealed class ApiTests
         Assert.False(string.IsNullOrEmpty(error.GetProperty("title").GetString()));
         Assert.False(string.IsNullOrEmpty(error.GetProperty("traceId").GetString()));
         Assert.False(string.IsNullOrEmpty(error.GetProperty("type").GetString()));
-    }
-
-    private sealed class PostgresFactAttribute : FactAttribute
-    {
-        public PostgresFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TEST_DATABASE")))
-                Skip = "Set TEST_DATABASE to a disposable PostgreSQL database.";
-        }
     }
 }
