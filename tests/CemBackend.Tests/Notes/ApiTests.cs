@@ -15,6 +15,7 @@ public sealed class ApiTests
 {
     [Theory]
     [InlineData("{", "invalid_request")]
+    [InlineData("{\"title\":\"a\\u0000b\"}", "validation_failed")]
     [InlineData("{\"title\":\"   \"}", "validation_failed")]
     public async Task InvalidRequestsUseTheSameProblemContract(string json, string code)
     {

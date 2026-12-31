@@ -10,10 +10,14 @@ public sealed class Note : Entity
 
     public string Title { get; private set; }
 
+    public static bool IsValidTitle(string? title) =>
+        !string.IsNullOrWhiteSpace(title) && title.Length <= MaxTitleLength && !title.Contains('\0');
+
     public static Note Create(string title)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(title);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(title.Length, MaxTitleLength);
+        if (!IsValidTitle(title))
+            throw new ArgumentException("Invalid note title.", nameof(title));
+
         var note = new Note(title.Trim());
         note.RaiseDomainEvent(new NoteCreated(note.Id));
         return note;

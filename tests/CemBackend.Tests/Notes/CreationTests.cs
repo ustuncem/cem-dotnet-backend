@@ -18,6 +18,7 @@ public sealed class CreationTests
         var sender = scope.ServiceProvider.GetRequiredService<ISender>();
 
         await Assert.ThrowsAsync<ValidationException>(() => sender.Send(new CreateNoteCommand("  ")));
+        await Assert.ThrowsAsync<ValidationException>(() => sender.Send(new CreateNoteCommand("a\0b")));
         await Assert.ThrowsAsync<ValidationException>(() =>
             sender.Send(new CreateNoteCommand(new string('a', Note.MaxTitleLength + 1))));
     }
@@ -26,6 +27,7 @@ public sealed class CreationTests
     public void DomainProtectsTheTitleAndRaisesOneEvent()
     {
         Assert.Throws<ArgumentException>(() => Note.Create(" "));
+        Assert.Throws<ArgumentException>(() => Note.Create("a\0b"));
         var note = Note.Create("  First note  ");
         Assert.Equal("First note", note.Title);
         Assert.Equal(new NoteCreated(note.Id), Assert.Single(note.DequeueDomainEvents()));

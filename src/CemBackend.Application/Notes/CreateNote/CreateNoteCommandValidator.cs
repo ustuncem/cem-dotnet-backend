@@ -6,5 +6,5 @@ namespace CemBackend.Application.Notes.CreateNote;
 internal sealed class CreateNoteCommandValidator : AbstractValidator<CreateNoteCommand>
 {
     public CreateNoteCommandValidator() =>
-        RuleFor(command => command.Title).NotEmpty().MaximumLength(Note.MaxTitleLength);
+        RuleFor(command => command.Title).Must(Note.IsValidTitle);
 }
