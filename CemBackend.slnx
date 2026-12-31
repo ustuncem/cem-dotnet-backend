@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CemBackend.SharedKernel/CemBackend.SharedKernel.csproj" />
+    <Project Path="src/CemBackend.Domain/CemBackend.Domain.csproj" />
+    <Project Path="src/CemBackend.Application/CemBackend.Application.csproj" />
+  </Folder>
+</Solution>
