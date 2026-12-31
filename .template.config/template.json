@@ -22,6 +22,8 @@
         "tests/**/*",
         "*.slnx",
         "Directory.Build.props",
+        "compose.yaml",
+        ".dockerignore",
         ".github/workflows/verify.yml",
         ".gitattributes",
         ".gitignore",
