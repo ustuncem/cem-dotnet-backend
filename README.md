@@ -1,51 +1,90 @@
 # Cem .NET Backend
 
-Start a .NET 10 API with one feature you can run end to end. Create a note through MediatR, FluentValidation and EF Core, then follow its location to a Dapper query against PostgreSQL. The source, tests and build settings belong to your project.
+Developers starting a .NET 10 API can use Notes to follow a request from HTTP to PostgreSQL and see what happens when a write, event handler or cache fails. The example includes a controller, a domain model, EF Core writes, Dapper reads, a transactional outbox and an optional Redis cache.
 
-## Create a backend
+## Start locally
 
-Use **Use this template** on [GitHub](https://github.com/ustuncem/cem-dotnet-backend) for an unchanged copy. To rename the solution, projects and namespaces together, run these commands from a checkout of the template with the .NET 10 SDK installed.
+From a checkout, run `docker compose up --build`. Compose starts PostgreSQL 17 and Redis, initializes the empty database, then starts the API on [localhost:5080](http://127.0.0.1:5080/health). Open [Swagger UI](http://127.0.0.1:5080/swagger/index.html) or [the OpenAPI document](http://127.0.0.1:5080/openapi/v1.json). Set `API_PORT` to change the host port. Only the API is published, on loopback. Use `docker compose down` to stop the stack and retain its database volume.
+
+To generate a renamed solution, install the .NET 10 SDK and run the following from the template checkout.
 
 ```sh
 dotnet new install .
 dotnet new cem-backend -n Inventory -o ../Inventory
 cd ../Inventory
-dotnet restore
 dotnet test
+docker compose up --build
 ```
 
-The template works from a local folder. Restore requires NuGet access or a populated package cache. The database round trip runs when `TEST_DATABASE` points to a disposable PostgreSQL database. CI runs all tests against PostgreSQL 17, verifies formatting and treats recommended analyzer warnings as errors.
+### Try Notes
 
-## Run the sample
+```sh
+curl -i http://127.0.0.1:5080/notes \
+  -H 'Content-Type: application/json' -H 'X-Correlation-Id: example-42' \
+  -d '{"title":"First note","dueOn":"2032-02-29"}'
+curl 'http://127.0.0.1:5080/notes?search=first&dueOn=2032-02-29&page=1&pageSize=10'
+```
 
-Start an empty development database and the API from the solution directory. These examples use Bash and Docker. Use a separate password and database for any real deployment.
+Follow the `Location` header to retrieve the new note. The due date is optional and omitted from undated responses. Titles are trimmed, must contain text and may contain up to 200 characters. Null characters are rejected.
+
+| Request | Behavior |
+| --- | --- |
+| `POST /notes` | Returns 201 with the ID and a location. |
+| `GET /notes/{id}` | Returns the current note or 404. |
+| `GET /notes` | Filters by literal case-insensitive title substring and exact date. Pages start at 1 and contain 1–100 notes, default 20. Check `hasMore` for another page. |
+| `PUT /notes/{id}` | Replaces the title and due date. Omitting the date clears it. Returns 204. |
+| `DELETE /notes/{id}` | Soft-deletes the note. Returns 204, then 404 on subsequent reads or deletes. |
+| `GET /notes/summary` | Returns active and scheduled counts as `total` and `scheduled`. Cached for 30 seconds. |
+| `GET /health` | Checks database connectivity. Returns 503 when unavailable. |
+
+Invalid requests return 400. A conflicting change between the server loading and saving a note returns 409. The API does not check a version supplied by the client. Errors use Problem Details with `code` and `traceId`. Look for the response's `X-Correlation-Id` in the JSON logs. Request bodies are excluded from the request log.
+
+## Run without Compose
+
+These Bash commands start a disposable database for local development and tests. Skip this step if you already have an empty development database.
 
 ```sh
 docker run --rm -d --name notes-dev -e POSTGRES_PASSWORD=local-only -p 127.0.0.1:55432:5432 postgres:17-alpine
 export ConnectionStrings__Database='Host=127.0.0.1;Port=55432;Database=postgres;Username=postgres;Password=local-only'
 export TEST_DATABASE="$ConnectionStrings__Database"
 # Wait for docker exec notes-dev pg_isready -U postgres to report ready.
-dotnet test
 dotnet run --project src/CemBackend.Api -- --create-schema
+dotnet test -c Release
 dotnet run --project src/CemBackend.Api -- --urls http://127.0.0.1:5080
 ```
 
-In another terminal, create a note. Request the URL in the returned `Location` header to read it back.
+Set `ASPNETCORE_ENVIRONMENT=Development` to enable API documentation. Set `ConnectionStrings__Redis` to a Redis connection string to share cached entries across instances. Without it each process has a separate memory cache. Stop the example database with `docker stop notes-dev`.
 
-```sh
-curl -i http://127.0.0.1:5080/notes -H 'Content-Type: application/json' -d '{"title":"First note"}'
+### Upgrade an existing sample database
+
+`--create-schema` uses EF Core's initial schema creation. It cannot upgrade tables. If your database contains the original `notes(id, title)` table, back it up, stop writers and run [UpgradeNotes.sql](src/CemBackend.Infrastructure/UpgradeNotes.sql) once using a PostgreSQL client. The script assigns the upgrade time to existing rows because their original creation dates are unknown. It creates no historical events. Review the script before applying it to a customized schema.
+
+## Extend the example
+
+- Start with [NotesController](src/CemBackend.Api/Controllers/Notes/NotesController.cs). Bind HTTP input, dispatch through `ISender`, describe success and error responses and map failures with [ApiErrors](src/CemBackend.Api/Extensions/ApiErrors.cs).
+- Keep invariants in the [domain feature](src/CemBackend.Domain/Notes). Use records for values and sealed events in the feature's `Events` namespace with the `DomainEvent` suffix. [SharedKernel](src/CemBackend.SharedKernel) contains the entity, repository, clock, guard, error and result contracts.
+- Pair each command with a validator and an internal handler as in [CreateNote](src/CemBackend.Application/Notes/CreateNote). [Application registration](src/CemBackend.Application/DependencyInjection.cs) discovers handlers and validators. Handlers coordinate repository changes and call `IUnitOfWork.SaveChangesAsync`. Register persistence adapters in [Infrastructure](src/CemBackend.Infrastructure/DependencyInjection.cs).
+- Use parameterized Dapper projections and cancellation for [queries](src/CemBackend.Application/Notes/ListNotes). Apply the soft-delete predicate in SQL. EF query filters only apply to EF reads.
+- For data that tolerates short-lived staleness, implement `ICachedQuery<T>` with a serializable response DTO, a versioned key and an expiration. Include all filters and any user or tenant scope in the key. Cache reads and writes tolerate Redis outages. The [summary handler](src/CemBackend.Application/Notes/GetNoteSummary/InvalidateNoteSummaryHandler.cs) removes the key after a change. Individual Notes and list reads always use PostgreSQL.
+
+### Operate the outbox
+
+[ApplicationDbContext](src/CemBackend.Infrastructure/ApplicationDbContext.cs) stores events alongside the write. The [worker](src/CemBackend.Infrastructure/Outbox/OutboxWorker.cs) polls committed rows every 5 seconds and processes up to 20 per batch. Each delivery uses a row lock and a separate MediatR scope. A crash after a side effect and before acknowledgment can repeat delivery. Make handlers idempotent. A handler that writes data must save its own unit of work. Delivery order is not guaranteed.
+
+Configure `Outbox__IntervalInSeconds`, `Outbox__BatchSize`, `Outbox__MaxAttempts` and `Outbox__RetryDelaySeconds` in the environment. The defaults allow five attempts, 30 seconds apart. Failed invalidations follow the same retry policy. Exhausted rows retain the exception type and have no next attempt. Inspect them with the following query.
+
+```sql
+SELECT id, event_type, attempts, error
+FROM outbox_messages
+WHERE processed_on_utc IS NULL AND next_attempt_utc IS NULL;
 ```
 
-A successful POST returns HTTP 201 with just the new ID. An empty title returns HTTP 400. A missing note returns HTTP 404. Errors use Problem Details with a stable `code` and a `traceId`. Stop the example database with `docker stop notes-dev`.
+After fixing the cause and checking whether the side effect already occurred, reset `attempts` to zero and set `next_attempt_utc` to `now()` for the affected unprocessed ID only. Persisted event types use their full .NET names. Drain or migrate pending messages before renaming an event or namespace. Plan retention for processed rows.
 
-## Add a feature
+## Verify changes
 
-- Follow [NotesController](src/CemBackend.Api/Controllers/Notes/NotesController.cs) for HTTP binding, dispatch through `ISender` and success responses. Map errors in [ApiErrors](src/CemBackend.Api/Extensions/ApiErrors.cs).
-- Follow [CreateNote](src/CemBackend.Application/Notes/CreateNote/CreateNoteCommandHandler.cs) for writes. Keep the command, internal handler, FluentValidation validator and response together. [Application registration](src/CemBackend.Application/DependencyInjection.cs) discovers handlers and internal validators. Send invalid input through the application pipeline in a test.
-- Put invariants and repository contracts in Domain. Map entities with `IEntityTypeConfiguration<T>` and register repositories in Infrastructure. [ApplicationDbContext](src/CemBackend.Infrastructure/ApplicationDbContext.cs) commits the handler's staged writes. In-process events run before the commit. Keep external effects out of these handlers. Use a durable outbox if a feature needs reliable external delivery.
-- Follow [GetNote](src/CemBackend.Application/Notes/GetNote/GetNoteQueryHandler.cs) for standalone reads. Open a connection through `IDbConnectionFactory`, pass parameters and cancellation to Dapper and project to the response.
-- Run `dotnet test --filter FullyQualifiedName~Architecture` to check the compiled dependencies, dispatch, validation registrations and Dapper calls. Keep feature tests for behavior, including failed requests and missing records.
+The [xUnit project](tests/CemBackend.Tests) groups tests under `Domain`, `Application`, `Integration`, `Functional` and `Architecture`. Run `dotnet test` for the local suite or use `--filter FullyQualifiedName~Architecture` for the dependency and naming checks. Database tests require `TEST_DATABASE` pointing at a disposable PostgreSQL instance with permission to create and drop isolated schemas. Set `TEST_REDIS` to exercise Redis in the cache integration test. CI runs the Release build, recommended analyzers, formatting checks, tests with both services and Compose validation. The template workflow also builds a renamed project.
 
-When replacing Notes, point the Domain assembly check in [DependencyTests](tests/CemBackend.Tests/Architecture/DependencyTests.cs) at the new aggregate. Replace the sample tests with equivalent coverage. The sample routes are anonymous and `--create-schema` uses EF's initial schema creation for disposable databases. Choose access controls and a migration strategy before deploying.
+Before deploying, replace the local credentials, add authentication and authorization for the anonymous sample routes, configure TLS and choose a migration and retention policy. When replacing Notes, update the domain assembly references in the architecture tests and [outbox event discovery](src/CemBackend.Infrastructure/Outbox/OutboxMessage.cs).
 
 [MIT license](LICENSE)
