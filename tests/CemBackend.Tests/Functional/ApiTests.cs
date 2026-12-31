@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
-namespace CemBackend.Tests.Notes;
+namespace CemBackend.Tests.Functional;
 
 public sealed class ApiTests
 {

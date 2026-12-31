@@ -8,6 +8,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
       database:
         image: postgres:17-alpine
         env:
@@ -30,3 +37,16 @@ jobs:
       - run: dotnet test -c Release --no-build
         env:
           TEST_DATABASE: Host=127.0.0.1;Username=postgres;Password=test;Database=postgres
+          TEST_REDIS: 127.0.0.1:6379
+      - run: docker compose config --quiet
+      - name: Verify a renamed project
+        if: hashFiles('.template.config/template.json') != ''
+        run: |
+          dotnet new install .
+          dotnet new cem-backend -n Inventory -o "$RUNNER_TEMP/Inventory"
+          cd "$RUNNER_TEMP/Inventory"
+          test -f .gitignore
+          test -f .dockerignore
+          test -f src/Inventory.Api/Dockerfile
+          docker compose config --quiet
+          dotnet build Inventory.slnx -c Release

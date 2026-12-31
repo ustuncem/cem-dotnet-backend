@@ -37,6 +37,25 @@ public sealed class OutboxTests
     }
 
     [PostgresFact]
+    public async Task RetryingAFailedSavePersistsExactlyOneEvent()
+    {
+        await using var database = new TestDatabase();
+        await using var services = await StartAsync(database);
+        await using var scope = services.CreateAsyncScope();
+        await using var connection = new NpgsqlConnection(database.ConnectionString);
+        await connection.ExecuteAsync("ALTER TABLE notes ADD CONSTRAINT reject_write CHECK (false)");
+        var sender = scope.ServiceProvider.GetRequiredService<ISender>();
+        await Assert.ThrowsAsync<DbUpdateException>(() => sender.Send(new CreateNoteCommand("Retry")));
+        Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT count(*) FROM outbox_messages"));
+
+        await connection.ExecuteAsync("ALTER TABLE notes DROP CONSTRAINT reject_write");
+        await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().SaveChangesAsync();
+        Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT count(*) FROM notes"));
+        Assert.Equal(1, await services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default));
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [PostgresFact]
     public async Task FailedDeliveryIsRetriedAfterDelayAndSuccessIsFinal()
     {
         await using var database = new TestDatabase();
