@@ -25,9 +25,13 @@
         ".github/workflows/verify.yml",
         ".gitattributes",
         ".gitignore",
+        "template-ignore.txt",
         "README.md",
         "LICENSE"
       ],
+      "rename": {
+        "template-ignore.txt": ".gitignore"
+      },
       "exclude": [
         "**/bin/**",
         "**/obj/**",
