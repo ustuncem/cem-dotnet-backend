@@ -18,11 +18,13 @@ public sealed record SaveNoteRequest(string Title, DateOnly? DueOn = null);
 public sealed class NotesController(ISender sender) : ControllerBase
 {
     [HttpGet]
+    [ProducesResponseType<NotePage>(StatusCodes.Status200OK)]
     public Task<NotePage> List(CancellationToken token, [FromQuery] string? search = null,
         [FromQuery] DateOnly? dueOn = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20) =>
         sender.Send(new ListNotesQuery(search, dueOn, page, pageSize), token);
 
     [HttpGet("summary")]
+    [ProducesResponseType<NoteSummary>(StatusCodes.Status200OK)]
     public Task<NoteSummary> Summary(CancellationToken token) => sender.Send(new GetNoteSummaryQuery(), token);
 
     [HttpPost]

@@ -16,13 +16,20 @@ public sealed class HostTests
         using var client = app.CreateClient();
         var document = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
         var paths = document.GetProperty("paths");
-        Assert.True(paths.GetProperty("/notes").TryGetProperty("post", out _));
-        Assert.True(paths.GetProperty("/notes").TryGetProperty("get", out _));
-        Assert.True(paths.GetProperty("/notes/summary").TryGetProperty("get", out _));
-        var note = paths.GetProperty("/notes/{id}");
-        Assert.True(note.GetProperty("put").GetProperty("responses").TryGetProperty("409", out _));
-        Assert.True(note.TryGetProperty("delete", out _));
+        AssertResponse("/notes", "post", "201");
+        AssertResponse("/notes", "get", "200");
+        AssertResponse("/notes/summary", "get", "200");
+        AssertResponse("/notes/{id}", "get", "200");
+        AssertResponse("/notes/{id}", "put", "204");
+        AssertResponse("/notes/{id}", "put", "409");
+        AssertResponse("/notes/{id}", "delete", "204");
         Assert.Contains("Swagger UI", await client.GetStringAsync("/swagger/index.html"), StringComparison.Ordinal);
+
+        void AssertResponse(string path, string verb, string status)
+        {
+            var responses = paths.GetProperty(path).GetProperty(verb).GetProperty("responses");
+            Assert.True(responses.TryGetProperty(status, out _), $"{verb} {path} should document {status}.");
+        }
     }
 
     [Fact]
