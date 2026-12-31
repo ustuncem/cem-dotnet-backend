@@ -3,6 +3,7 @@
     <ProjectReference Include="../CemBackend.Application/CemBackend.Application.csproj" />
     <ProjectReference Include="../CemBackend.Domain/CemBackend.Domain.csproj" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageReference Include="Dapper" Version="2.1.66" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
   </ItemGroup>
 </Project>

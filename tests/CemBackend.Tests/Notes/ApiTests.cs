@@ -51,6 +51,12 @@ public sealed class ApiTests
         Assert.Equal(id.Value.GetGuid(), note.GetProperty("id").GetGuid());
         Assert.Equal("First note", note.GetProperty("title").GetString());
         Assert.Equal(2, note.EnumerateObject().Count());
+
+        var dueOn = new DateOnly(2032, 2, 29);
+        using var scheduled = await client.PostAsJsonAsync("/notes", new { title = "Scheduled", dueOn });
+        Assert.Equal(HttpStatusCode.Created, scheduled.StatusCode);
+        var scheduledNote = await client.GetFromJsonAsync<JsonElement>(scheduled.Headers.Location);
+        Assert.Equal("2032-02-29", scheduledNote.GetProperty("dueOn").GetString());
     }
 
     private static WebApplicationFactory<Program> Host(string connection) =>

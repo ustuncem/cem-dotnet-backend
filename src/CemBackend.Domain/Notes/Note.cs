@@ -1,25 +1,42 @@
+using CemBackend.Domain.Notes.Events;
 using CemBackend.SharedKernel;
 
 namespace CemBackend.Domain.Notes;
 
 public sealed class Note : Entity
 {
-    public const int MaxTitleLength = 200;
-
-    private Note(string title) => Title = title;
-
-    public string Title { get; private set; }
-
-    public static bool IsValidTitle(string? title) =>
-        !string.IsNullOrWhiteSpace(title) && title.Length <= MaxTitleLength && !title.Contains('\0');
-
-    public static Note Create(string title)
+    private Note(NoteTitle title, DateOnly? dueOn, DateTime createdAtUtc)
     {
-        if (!IsValidTitle(title))
-            throw new ArgumentException("Invalid note title.", nameof(title));
+        Title = title;
+        DueOn = dueOn;
+        CreatedAtUtc = createdAtUtc;
+    }
 
-        var note = new Note(title.Trim());
-        note.RaiseDomainEvent(new NoteCreated(note.Id));
+    public NoteTitle Title { get; private set; }
+    public DateOnly? DueOn { get; private set; }
+
+    public static Note Create(NoteTitle title, DateOnly? dueOn, DateTime utcNow)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        var note = new Note(title, dueOn, utcNow);
+        note.RaiseDomainEvent(new NoteCreatedDomainEvent(note.Id));
         return note;
+    }
+
+    public Result Update(NoteTitle title, DateOnly? dueOn, DateTime utcNow)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        if (DeletedAtUtc.HasValue)
+            return Result.Failure(NoteErrors.NotFound);
+
+        if (Title != title || DueOn != dueOn)
+        {
+            Title = title;
+            DueOn = dueOn;
+            UpdatedAtUtc = utcNow;
+            RaiseDomainEvent(new NoteUpdatedDomainEvent(Id));
+        }
+
+        return Result.Success();
     }
 }

@@ -11,7 +11,7 @@ internal sealed class GetNoteQueryHandler(IDbConnectionFactory factory)
     {
         await using var connection = await factory.OpenAsync(cancellationToken);
         var command = new CommandDefinition(
-            "SELECT id, title FROM notes WHERE id = @Id",
+            "SELECT id, title, due_on AS DueOn FROM notes WHERE id = @Id AND deleted_at_utc IS NULL",
             new { request.Id }, cancellationToken: cancellationToken);
         return await connection.QuerySingleOrDefaultAsync<NoteResponse>(command);
     }
