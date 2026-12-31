@@ -1,5 +1,6 @@
 using CemBackend.Application.Notes.CreateNote;
 using CemBackend.Application.Notes.GetNote;
+using CemBackend.Application.Notes.GetNoteSummary;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,6 +10,9 @@ namespace CemBackend.Api.Controllers.Notes;
 [Route("notes")]
 public sealed class NotesController(ISender sender) : ControllerBase
 {
+    [HttpGet("summary")]
+    public Task<NoteSummary> Summary(CancellationToken token) => sender.Send(new GetNoteSummaryQuery(), token);
+
     [HttpPost]
     public async Task<ActionResult<CreateNoteResponse>> Create(CreateNoteCommand command, CancellationToken token)
     {

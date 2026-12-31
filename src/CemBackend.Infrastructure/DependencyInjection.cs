@@ -1,5 +1,7 @@
+using CemBackend.Application.Abstractions.Caching;
 using CemBackend.Application.Abstractions.Data;
 using CemBackend.Domain.Notes;
+using CemBackend.Infrastructure.Caching;
 using CemBackend.Infrastructure.Outbox;
 using CemBackend.Infrastructure.Repositories;
 using CemBackend.Infrastructure.Time;
@@ -25,6 +27,19 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.AddSingleton<OutboxProcessor>();
         services.AddHostedService<OutboxWorker>();
+        if (configuration.GetConnectionString("Redis") is { Length: > 0 } redis)
+        {
+            services.AddStackExchangeRedisCache(options =>
+            {
+                options.Configuration = redis;
+                options.InstanceName = "CemBackend:";
+            });
+        }
+        else
+        {
+            services.AddDistributedMemoryCache();
+        }
+        services.AddSingleton<ICacheService, CacheService>();
         SqlMapper.AddTypeHandler(new DateOnlyTypeHandler());
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
