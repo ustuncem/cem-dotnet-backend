@@ -26,17 +26,18 @@ internal static class ApiErrors
 
     public static void UseApiErrors(this WebApplication app)
     {
-        app.UseExceptionHandler(errors => errors.Run(context =>
+        app.UseExceptionHandler(new ExceptionHandlerOptions
         {
-            var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
-            return error switch
+            SuppressDiagnosticsCallback = context => context.Exception is ValidationException
+                or ConcurrencyException or BadHttpRequestException,
+            ExceptionHandler = context => context.Features.Get<IExceptionHandlerFeature>()?.Error switch
             {
                 ValidationException validation => WriteValidationAsync(context, validation),
                 ConcurrencyException => WriteAsync(context, 409, "conflict"),
                 BadHttpRequestException bad => WriteAsync(context, bad.StatusCode, "invalid_request"),
                 _ => WriteAsync(context, 500, "internal_error")
-            };
-        }));
+            }
+        });
 
         app.UseStatusCodePages(page =>
         {
